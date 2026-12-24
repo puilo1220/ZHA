@@ -1,45 +1,96 @@
-alias: 走廊燈光 - 雙感應器連動 (無人微光)
-description: 有人經過時亮起，兩邊皆無人一段時間後調暗至指定亮度
+blueprint:
+  name: 走廊燈光 - 雙感應器連動 (無人微光)
+  description: 當感應器群組（或單一感應器）偵測到有人經過時調亮至指定亮度，無人一段時間後調暗至微光常亮狀態。
+  domain: automation
+  input:
+    motion_sensor:
+      name: 動態感應器 (或群組)
+      description: 請選擇你建立的「走廊感應器群組」(Binary Sensor Group) 或單一 VALLHORN 的 occupancy 實體。
+      selector:
+        entity:
+          domain: binary_sensor
+    target_light:
+      name: 走廊天花排燈
+      description: 要控制的燈光實體或群組。
+      selector:
+        entity:
+          domain: light
+    delay_seconds:
+      name: 無人後等待時間 (秒)
+      description: 兩邊皆無人後，額外再等幾多秒才調暗。
+      default: 30
+      selector:
+        number:
+          min: 0
+          max: 600
+          unit_of_measurement: 秒
+    active_brightness:
+      name: 有人時的亮度 (%)
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    idle_brightness:
+      name: 無人時的微光亮度 (%)
+      default: 15
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    transition_on:
+      name: 漸亮時間 (秒)
+      default: 0.5
+      selector:
+        number:
+          min: 0
+          max: 10
+          step: 0.5
+          unit_of_measurement: 秒
+    transition_off:
+      name: 漸暗時間 (秒)
+      default: 3
+      selector:
+        number:
+          min: 0
+          max: 15
+          step: 0.5
+          unit_of_measurement: 秒
+
 mode: restart
 triggers:
   - trigger: state
-    entity_id:
-      - binary_sensor.corridor_motion_group # <-- 換成你的群組ID
+    entity_id: !input motion_sensor
     to: "on"
     id: motion_detected
   - trigger: state
-    entity_id:
-      - binary_sensor.corridor_motion_group # <-- 換成你的群組ID
+    entity_id: !input motion_sensor
     to: "off"
     for:
-      hours: 0
-      minutes: 0
-      seconds: 30 # <-- 兩邊都無人後，額外再等30秒才調暗（可自行調整）
+      seconds: !input delay_seconds
     id: motion_cleared
 conditions: []
 actions:
   - choose:
-      # 情況 1：偵測到有人經過 -> 調光
       - conditions:
           - condition: trigger
-            id:
-              - motion_detected
+            id: motion_detected
         sequence:
           - action: light.turn_on
             target:
-              entity_id: light.corridor_ceiling_lights # <-- 換成你的天花排燈ID
+              entity_id: !input target_light
             data:
-              brightness_pct: 100 # 有人時的亮度 (%)
-              transition: 0.5     # 0.5秒快速漸亮，感覺順暢
-      # 情況 2：兩邊皆無人且超時 -> 調暗至常亮微光
+              brightness_pct: !input active_brightness
+              transition: !input transition_on
       - conditions:
           - condition: trigger
-            id:
-              - motion_cleared
+            id: motion_cleared
         sequence:
           - action: light.turn_on
             target:
-              entity_id: light.corridor_ceiling_lights # <-- 換成你的天花排燈ID
+              entity_id: !input target_light
             data:
-              brightness_pct: 15  # 無人時的微光亮度 (%)
-              transition: 3       # 3秒慢慢暗下來，不刺眼
+              brightness_pct: !input idle_brightness
+              transition: !input transition_off
