@@ -1,0 +1,45 @@
+alias: 走廊燈光 - 雙感應器連動 (無人微光)
+description: 有人經過時亮起，兩邊皆無人一段時間後調暗至指定亮度
+mode: restart
+triggers:
+  - trigger: state
+    entity_id:
+      - binary_sensor.corridor_motion_group # <-- 換成你的群組ID
+    to: "on"
+    id: motion_detected
+  - trigger: state
+    entity_id:
+      - binary_sensor.corridor_motion_group # <-- 換成你的群組ID
+    to: "off"
+    for:
+      hours: 0
+      minutes: 0
+      seconds: 30 # <-- 兩邊都無人後，額外再等30秒才調暗（可自行調整）
+    id: motion_cleared
+conditions: []
+actions:
+  - choose:
+      # 情況 1：偵測到有人經過 -> 調光
+      - conditions:
+          - condition: trigger
+            id:
+              - motion_detected
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: light.corridor_ceiling_lights # <-- 換成你的天花排燈ID
+            data:
+              brightness_pct: 100 # 有人時的亮度 (%)
+              transition: 0.5     # 0.5秒快速漸亮，感覺順暢
+      # 情況 2：兩邊皆無人且超時 -> 調暗至常亮微光
+      - conditions:
+          - condition: trigger
+            id:
+              - motion_cleared
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: light.corridor_ceiling_lights # <-- 換成你的天花排燈ID
+            data:
+              brightness_pct: 15  # 無人時的微光亮度 (%)
+              transition: 3       # 3秒慢慢暗下來，不刺眼
