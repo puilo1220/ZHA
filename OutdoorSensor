@@ -1,0 +1,160 @@
+blueprint:
+  name: 室外燈 - 日落微光 / 指定時間後全熄 (有人經過全亮)
+  description: 日落至指定時間（如22:00）保持微光常亮；指定時間至日出期間關燈。夜間任何時候感應器偵測到有人即全亮，無人後恢復微光或關燈。
+  domain: automation
+  input:
+    motion_sensor:
+      name: 室外動態感應器
+      description: 請選擇室外動態感應器（或群組）的 occupancy/motion 實體。
+      selector:
+        entity:
+          domain: binary_sensor
+    target_light:
+      name: 室外燈
+      description: 要控制的室外燈光實體或群組。
+      selector:
+        entity:
+          domain: light
+    night_off_time:
+      name: 切換為「全熄模式」的時間
+      description: 過了這個時間後，燈光會關閉（只會在有人經過時亮起）。
+      default: "22:00:00"
+      selector:
+        time: {}
+    delay_minutes:
+      name: 無人後維持全亮時間 (分鐘)
+      description: 感應器變成無人狀態後，額外再等幾多分鐘才變暗或關燈。
+      default: 1
+      selector:
+        number:
+          min: 0
+          max: 30
+          unit_of_measurement: 分鐘
+    dim_brightness:
+      name: 日落至熄燈時間的微光亮度 (%)
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    active_brightness:
+      name: 有人經過時的亮度 (%)
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    transition_on:
+      name: 漸亮時間 (秒)
+      default: 0.5
+      selector:
+        number:
+          min: 0
+          max: 10
+          step: 0.5
+          unit_of_measurement: 秒
+    transition_off:
+      name: 漸暗/漸熄時間 (秒)
+      default: 3
+      selector:
+        number:
+          min: 0
+          max: 15
+          step: 0.5
+          unit_of_measurement: 秒
+
+mode: restart
+triggers:
+  # 1. 日落：開始微光模式
+  - trigger: sun
+    event: sunset
+    id: sunset_dim
+  # 2. 指定時間（預設22:00）：切換至關燈模式
+  - trigger: time
+    at: !input night_off_time
+    id: night_off
+  # 3. 日出：確保關燈
+  - trigger: sun
+    event: sunrise
+    id: sunrise_off
+  # 4. 感應器偵測到有人
+  - trigger: state
+    entity_id: !input motion_sensor
+    to: "on"
+    id: motion_on
+  # 5. 感應器無人後持續指定分鐘數
+  - trigger: state
+    entity_id: !input motion_sensor
+    to: "off"
+    for:
+      minutes: !input delay_minutes
+    id: motion_off
+
+actions:
+  - choose:
+      # 情況 A：日落 -> 開啟微光
+      - conditions:
+          - condition: trigger
+            id: sunset_dim
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: !input target_light
+            data:
+              brightness_pct: !input dim_brightness
+              transition: !input transition_off
+
+      # 情況 B：指定熄燈時間 或 日出 -> 關燈
+      - conditions:
+          - condition: trigger
+            id:
+              - night_off
+              - sunrise_off
+        sequence:
+          - action: light.turn_off
+            target:
+              entity_id: !input target_light
+            data:
+              transition: !input transition_off
+
+      # 情況 C：有人經過 (只在日落後至日出前) -> 全亮
+      - conditions:
+          - condition: trigger
+            id: motion_on
+          - condition: sun
+            after: sunset
+            before: sunrise
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: !input target_light
+            data:
+              brightness_pct: !input active_brightness
+              transition: !input transition_on
+
+      # 情況 D：無人超過指定時間 (只在日落後至日出前) -> 判斷現在是「熄燈時間前」定「熄燈時間後」
+      - conditions:
+          - condition: trigger
+            id: motion_off
+          - condition: sun
+            after: sunset
+            before: sunrise
+        sequence:
+          - if:
+              - condition: time
+                before: !input night_off_time
+            then:
+              - action: light.turn_on
+                target:
+                  entity_id: !input target_light
+                data:
+                  brightness_pct: !input dim_brightness
+                  transition: !input transition_off
+            else:
+              - action: light.turn_off
+                target:
+                  entity_id: !input target_light
+                data:
+                  transition: !input transition_off
